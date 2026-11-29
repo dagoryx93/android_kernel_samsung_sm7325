@@ -3986,7 +3986,13 @@ static void cw_set_psp_online2drivers(struct sec_battery_info *battery)
 	union power_supply_propval val = {0, };
 
 	if (battery->cable_type != SEC_BATTERY_CABLE_WIRELESS_FAKE) {
-		if (is_slate_mode(battery))
+		/*
+		 * Slate mode only needs to cut the charging input. Reporting
+		 * NONE for OTG / power sharing makes the charger clear its
+		 * USB_OTG op event and drop the VBUS boost under an attached
+		 * accessory, so keep the real cable type for those.
+		 */
+		if (is_slate_mode(battery) && !is_nocharge_type(battery->cable_type))
 			val.intval = SEC_BATTERY_CABLE_NONE;
 		else
 			val.intval = battery->cable_type;
@@ -4106,6 +4112,7 @@ static void cw_nocharge_type(struct sec_battery_info *battery)
 			sec_vote(battery->iv_vote, i, false, 0);
 		if (i == VOTER_SIOP ||
 			i == VOTER_SLATE ||
+			i == VOTER_CHARGING_CONTROL ||
 			i == VOTER_AGING_STEP ||
 			i == VOTER_WC_TX ||
 			i == VOTER_MUIC_ABNORMAL)
@@ -4146,6 +4153,7 @@ static void cw_slate_mode(struct sec_battery_info *battery)
 		if (j == VOTER_SIOP ||
 			j == VOTER_SLATE ||
 			j == VOTER_SMART_SLATE ||
+			j == VOTER_CHARGING_CONTROL ||
 			j == VOTER_AGING_STEP ||
 			j == VOTER_WC_TX)
 			continue;

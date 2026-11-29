@@ -773,6 +773,15 @@ static void psy_chg_set_online(struct sm5714_charger_data *charger, int cable_ty
 		sm5714_charger_oper_push_event(SM5714_CHARGER_OP_EVENT_VBUSIN, 0);
 		sm5714_charger_oper_push_event(SM5714_CHARGER_OP_EVENT_PWR_SHAR, 0);
 		sm5714_charger_oper_push_event(SM5714_CHARGER_OP_EVENT_USB_OTG, 0);
+		/*
+		 * Keep otg_on in sync with the op event we just cleared,
+		 * otherwise psy_chg_set_otg_control() early-returns on the
+		 * next enable request and the OTG boost stays off.
+		 */
+		if (charger->otg_on) {
+			charger->otg_on = false;
+			power_supply_changed(charger->psy_otg);
+		}
 
 		/* set default input current */
 		chg_set_input_current_limit(charger, 500);

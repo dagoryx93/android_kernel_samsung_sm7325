@@ -59,6 +59,7 @@ struct stm32_keypad_dtdata {
 struct stm32_keypad_dev {
 	struct platform_device			*pdev;
 	struct input_dev			*input_dev;
+	int					input_module_id;
 	struct mutex				dev_lock;
 
 	unsigned short				*keycode;
@@ -380,6 +381,19 @@ static int stm32_keypad_set_input_dev(struct stm32_keypad_dev *device_data, stru
 			input_err(true, &device_data->pdev->dev, "%s input dev already exist. firm done.\n", __func__);
 			return ret;
 		}
+		/*
+		 * Repeated ATTACHED notifications for the same keyboard (connection
+		 * IRQ bounces, check_conn_work, cover open) must not tear down the
+		 * input device: every unregister makes Android see no physical
+		 * keyboard for a moment, pops up the IME and drops keystrokes.
+		 */
+		if (device_data->input_module_id == pogo_data.module_id) {
+			input_info(true, &device_data->pdev->dev,
+				"%s input dev already exist for module_id %d. keep it\n",
+				__func__, pogo_data.module_id);
+			stm32_release_all_key(device_data);
+			return ret;
+		}
 		input_err(true, &device_data->pdev->dev, "%s input dev already exist. start input_unregister_device\n", __func__);
 		input_unregister_device(device_data->input_dev);
 		device_data->input_dev = NULL;
@@ -424,6 +438,7 @@ static int stm32_keypad_set_input_dev(struct stm32_keypad_dev *device_data, stru
 		device_data->input_dev = NULL;
 		return ret;
 	}
+	device_data->input_module_id = pogo_data.module_id;
 	input_info(true, &device_data->pdev->dev, "%s: done\n", __func__);
 	return ret;
 }

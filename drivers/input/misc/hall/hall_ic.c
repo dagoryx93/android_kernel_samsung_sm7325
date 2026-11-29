@@ -26,6 +26,7 @@
 #include <linux/spinlock.h>
 #include <linux/version.h>
 #include <linux/pm_wakeup.h>
+#include <linux/string.h>
 #if IS_ENABLED(CONFIG_DRV_SAMSUNG)
 #include <linux/sec_class.h>
 #endif
@@ -82,6 +83,17 @@ struct hall_ic_data {
 	const char *name;
 	int hall_count;
 };
+
+/*
+ * Only the primary cover sensor ("hall") drives SW_LID. Secondary sensors
+ * such as "hall_wacom" keep notifying through uevent and hall_notifier, but
+ * must not report SW_LID: Android applies lid events from every input device
+ * as they arrive, so a second source contradicts the real cover state.
+ */
+static bool hall_ic_reports_lid(struct hall_ic_data *hall)
+{
+	return hall->name && !strcmp(hall->name, "hall");
+}
 
 struct hall_ic_pdata {
 	struct hall_ic_data *hall;
@@ -377,7 +389,7 @@ static void hall_ic_work(struct work_struct *work)
 	pr_info("%s %s %s(%d)\n", __func__, hall->name,
 		state ? "close" : "open", hall->state);
 
-	if (hall->input) {
+	if (hall->input && hall_ic_reports_lid(hall)) {
 		input_report_switch(hall->input, SW_LID, state);
 		input_sync(hall->input);
 	}
@@ -496,7 +508,8 @@ static int hall_ic_input_dev_register(struct hall_ic_data *hall)
 	}
 
 	hall->input = input;
-	input_set_capability(input, EV_SW, SW_LID);
+	if (hall_ic_reports_lid(hall))
+		input_set_capability(input, EV_SW, SW_LID);
 	input->name = hall->name;
 	input->phys = hall->name;
 	input->open = hall_ic_open;
@@ -769,8 +782,10 @@ static int hall_ic_resume(struct device *dev)
 		pr_info("%s %s %s(%d)\n", __func__, hall->name,
 			state ? "close" : "open", hall->state);
 		disable_irq_wake(hall->irq);
-		input_report_switch(hall->input, SW_LID, state);
-		input_sync(hall->input);
+		if (hall_ic_reports_lid(hall)) {
+			input_report_switch(hall->input, SW_LID, state);
+			input_sync(hall->input);
+		}
 	}
 	return 0;
 }

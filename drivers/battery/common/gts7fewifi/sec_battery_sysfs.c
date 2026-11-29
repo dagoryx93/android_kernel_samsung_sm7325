@@ -51,6 +51,7 @@ static struct device_attribute sec_battery_attrs[] = {
 	SEC_BATTERY_ATTR(blkt_temp_adc),
 	SEC_BATTERY_ATTR(batt_vf_adc),
 	SEC_BATTERY_ATTR(batt_slate_mode),
+	SEC_BATTERY_ATTR(batt_charging_disable),
 
 	SEC_BATTERY_ATTR(batt_lp_charging),
 	SEC_BATTERY_ATTR(siop_activated),
@@ -583,6 +584,15 @@ ssize_t sec_bat_show_attrs(struct device *dev,
 		i += scnprintf(buf + i, PAGE_SIZE - i, "%d\n",
 			is_slate_mode(battery));
 		break;
+	case BATT_CHARGING_DISABLE:
+	{
+		int chg_mode;
+
+		i += scnprintf(buf + i, PAGE_SIZE - i, "%d\n",
+			get_sec_voter_status(battery->chgen_vote,
+				VOTER_CHARGING_CONTROL, &chg_mode) == 0);
+		break;
+	}
 
 	case BATT_LP_CHARGING:
 		if (sec_bat_get_lpmode())
@@ -2185,6 +2195,25 @@ ssize_t sec_bat_store_attrs(
 			queue_delayed_work(battery->monitor_wqueue,
 					   &battery->cable_work, 0);
 			ret = count;
+		}
+		break;
+	case BATT_CHARGING_DISABLE:
+		/*
+		 * Charging control (e.g. LineageOS charge limit): stop charging the
+		 * battery while keeping the buck on, so the system keeps running from
+		 * the adapter (bypass) and VBUS/OTG/PD state is left untouched.
+		 * 1 = charging disabled, 0 = charging enabled.
+		 */
+		if (sscanf(buf, "%10d\n", &x) == 1) {
+			if (x == 1 || x == 0) {
+				sec_vote(battery->chgen_vote, VOTER_CHARGING_CONTROL,
+					 x == 1, SEC_BAT_CHG_MODE_CHARGING_OFF);
+				dev_info(battery->dev, "%s: charging %s by charging control\n",
+					 __func__, x ? "disabled" : "enabled");
+				ret = count;
+			} else {
+				ret = -EINVAL;
+			}
 		}
 		break;
 	case BATT_LP_CHARGING:
